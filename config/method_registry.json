@@ -1,0 +1,27 @@
+{
+    "preprocessing": {
+        "fixed": [
+            "none", "SNV", "MSC", "SG", "SG1", "SG2", "Detrend",
+            "Normalize01", "L2Norm", "MeanCenter", "FirstDerivative",
+            "AsLSBaseline", "WaveletDenoise", "SNV+SG1", "MSC+SG1", "SNV+Detrend"
+        ],
+        "base_methods": [
+            "none", "SNV", "MSC", "SG", "SG1", "SG2", "Detrend",
+            "Normalize01", "L2Norm", "MeanCenter", "FirstDerivative",
+            "AsLSBaseline", "WaveletDenoise"
+        ]
+    },
+    "selection": [
+        "full_band", "variance", "correlation", "mutual_info",
+        "rf_importance", "lasso", "pls_vip", "cars", "spa", "uve", "consensus"
+    ],
+    "models": [
+        "PLS-DA", "SVM_RBF", "SVM_Linear", "RandomForest", "ExtraTrees",
+        "GBDT", "XGBoost", "LightGBM", "KNN", "LDA", "LogisticRegression", "Stacking"
+    ],
+    "calibration": [
+        "none", "mean_std", "coral", "sbc", "ds", "pds", "piecewise_ds",
+        "pca_source", "pca_paired", "pca_coral", "cca_align", "tca",
+        "ds_ridge_cv", "ds_pcr_cv"
+    ]
+}
