@@ -1,0 +1,41 @@
+# Python cache and bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+.venv-*/
+venv/
+env/
+
+# Packaging and build products
+build/
+dist/
+*.egg-info/
+.eggs/
+*.exe
+
+# Runtime data and logs
+output/
+outputs/
+*.log
+*.tmp
+*.bak
+.idea/
+.vscode/
+
+# Trained models and project data
+*.pkl
+*.joblib
+*.hsproj
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
