@@ -35,6 +35,9 @@ outputs/
 *.joblib
 *.hsproj
 
+# Temporary local staging
+datasets/processed/
+
 # Operating system files
 .DS_Store
 Thumbs.db
