@@ -76,6 +76,7 @@ hyperspec_nir_system/
 ├── workers/                 # 后台线程任务
 ├── utils/                   # 通用工具
 ├── resources/               # 样式和资源
+├── data/                    # N1-N3 训练、测试和逐粒配对谱表
 ├── tests/                   # 自动化测试
 ├── build_windows.ps1        # Windows 打包脚本
 └── HyperSpec_NIR_System.spec
@@ -85,13 +86,18 @@ hyperspec_nir_system/
 
 软件运行时会在项目根目录创建 `outputs/`，用于保存日志、缓存、训练模型、预测结果和分析报告。该目录已在 `.gitignore` 中排除。
 
-仓库仅包含源代码、默认配置、资源和测试，不包含：
+仓库包含源代码、默认配置、资源、测试，以及 `data/` 下用于模型训练、独立测试和逐粒配对校准的 N1-N3 近红外谱表。`data/README.md` 说明了各文件对应的仪器和用途。
 
+仓库不包含：
+
+- 原始高光谱图像文件（`.spe`、`.dat` 等）；
 - 本地虚拟环境；
 - Python 编译缓存；
 - PyInstaller 构建产物和历史发布包；
-- 实际样本数据、训练模型与预测结果；
+- 训练模型与预测结果；
 - 本地日志和测试截图。
+
+原始高光谱图像文件体积较大，未纳入 Git 仓库。如研究需要原始图像，请发送邮件至 `2020303090220@cau.edu.cn`，并简要说明使用用途；原始文件将通过合适的方式提供。
 
 ## 构建 Windows 程序
 
@@ -110,6 +116,10 @@ python -m pip install pytest
 python -m pytest -q
 ```
 
+## 引用
+
+本仓库的源代码与数据表用于配套论文 *Individual-seed paired affine transfer for cross-instrument spectral calibration and software deployment in single-seed detection*。论文正式发表后，请优先引用期刊版本，并在方法或数据使用说明中同时给出本仓库链接及所使用数据的提交版本。
+
 ## 技术栈
 
 - Python 3.10 至 3.12
@@ -119,6 +129,17 @@ python -m pytest -q
 - Matplotlib
 - PyWavelets
 - Spectral Python
+
+## 许可证
+
+许可证无需申请、审批或付费；在仓库中保留相应许可证文本和版权声明即可。
+
+- `core/`、`gui/`、`workers/`、`utils/`、`tests/` 等源代码、配置文件与文档采用 MIT License，完整文本见根目录 `LICENSE`。
+- `data/` 目录中的训练集、测试集和逐粒配对数据表采用 Creative Commons Attribution 4.0 International（CC BY 4.0），完整说明见 `data/LICENSE`。使用时须注明作者、数据来源与许可证，并链接到许可证全文。
+- Python 依赖、Qt/PySide6 及其他第三方组件继续适用其各自许可证，详见对应软件包中的许可证文件。
+- 原始高光谱图像不包含在本仓库中，不自动适用上述数据许可证；如需使用，请按“数据与输出”一节联系作者并取得书面许可。
+
+论文投稿、归档或公开发布时，应确保仓库页面可公开访问，并在 `Data availability` 中引用固定提交版本，避免仅引用会随更新变化的默认分支。
 
 ## 说明
 
