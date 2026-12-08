@@ -12,6 +12,7 @@ Hyperspectral / NIR Data Extraction and Cross-Instrument Modeling Analysis Syste
 
 - 首次启动会自动创建本地虚拟环境 `.venv` 并安装依赖，所需时间取决于网络环境。
 - 后续启动会复用本地环境，直接打开软件。
+- 不要连同 `.venv` 一起复制到其他电脑；启动器检测到无效环境后会自动重建。
 - 虚拟环境、日志、模型和输出结果均不会被 Git 跟踪。
 
 ### 命令行启动
