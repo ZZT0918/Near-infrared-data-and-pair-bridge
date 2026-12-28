@@ -37,6 +37,7 @@ def _write_calibration_files(tmp_path):
 @pytest.mark.parametrize(
     ("method", "selected_key"),
     [
+        ("ispat", "selected_n_components"),
         ("ds_ridge_cv", "selected_alpha"),
         ("ds_pcr_cv", "selected_n_components"),
     ],
@@ -56,6 +57,9 @@ def test_calibration_worker_selects_and_saves_method(
             "preprocessing_methods": ["none"],
             "models": ["LDA"],
             "cv_folds": 3,
+            "cv_repeats": 1,
+            "auto_select_k": method == "ispat",
+            "n_components": 10,
             "pds_window": 5,
             "topn": 1,
             "external_test_per_class": 2,
@@ -80,3 +84,8 @@ def test_calibration_worker_selects_and_saves_method(
     assert model_files
     calibrator = joblib.load(model_files[0])
     assert calibrator.get_params()[selected_key] is not None
+    if method == "ispat":
+        assert calibrator.get_params()["name"] == "IS-PAT"
+        assert calibrator.get_params()[
+            "selection_metric"
+        ] == "classification_accuracy"

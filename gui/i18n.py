@@ -222,7 +222,10 @@ _TRANSLATIONS = {
     "IS-PAT 逐行配对 (A、B 每行一一对应)": (
         "IS-PAT Row Matching (A and B rows correspond one-to-one)"
     ),
-    "PCA/DS-PCR主成分数:": "PCA / DS-PCR Components:",
+    "IS-PAT 自动选择 K (10-30，5 次重复 CV)": (
+        "IS-PAT Automatic K (10-30, 5-Repeat CV)"
+    ),
+    "主成分数 K:": "Component Count K:",
     "PDS窗口:": "PDS Window:",
     "岭正则DS与DS-PCR仅使用配对校正样本选择超参数": (
         "Ridge DS and DS-PCR select hyperparameters using only the "
@@ -236,7 +239,8 @@ _TRANSLATIONS = {
     "· 校正方法与「模型校正」使用同一套算法。\n"
     "· A、B 波长可不同，将自动把 B 插值到 A 的波长轴。\n"
     "· 勾选逐行配对时，A、B 前 N 行按同一样品一一对应做监督校正\n"
-    "  (对 ispat、DS、岭正则DS、DS-PCR 等配对方法生效)。\n"
+        "  (对 IS-PAT、DS、岭正则DS、DS-PCR 等配对方法生效)。\n"
+        "· IS-PAT 默认在 K=10-30 上执行 5×5 重复交叉验证，同分取较小 K。\n"
     "· 岭正则DS选择正则强度，DS-PCR选择主成分数；两者均只使用\n"
     "  当前配对校正样本完成交叉验证，独立测试数据不参与选参。\n"
     "· 保存的校正包可在「模型判断」页加载：先把待判断数据迁移到\n"
@@ -246,7 +250,9 @@ _TRANSLATIONS = {
         "· A and B may use different wavelengths; B is interpolated to A's axis.\n"
         "· With row matching enabled, the first N rows of A and B are treated "
         "as corresponding samples for supervised calibration\n"
-        "  (effective for ispat, DS, Ridge DS, DS-PCR, and similar methods).\n"
+        "  (effective for IS-PAT, DS, Ridge DS, DS-PCR, and similar methods).\n"
+        "· IS-PAT searches K=10-30 with 5×5 repeated cross-validation and "
+        "selects the smaller K on ties.\n"
         "· Ridge DS selects regularization strength and DS-PCR selects the "
         "number of components; both use only the\n"
         "  current paired calibration samples for cross-validation. Independent "

@@ -35,6 +35,7 @@ def _write_pair_files(tmp_path):
 @pytest.mark.parametrize(
     ("method", "selected_key"),
     [
+        ("ispat", "selected_n_components"),
         ("ds_ridge_cv", "selected_alpha"),
         ("ds_pcr_cv", "selected_n_components"),
     ],
@@ -51,9 +52,11 @@ def test_package_worker_fits_and_saves_cv_method(
         {
             "calibration_method": method,
             "paired": True,
+            "auto_select_k": True,
             "n_components": 10,
             "pds_window": 5,
             "cv_folds": 3,
+            "cv_repeats": 1,
         },
     )
     results = []
@@ -69,6 +72,9 @@ def test_package_worker_fits_and_saves_cv_method(
     assert package is not None
     assert package.calibration_name == method
     assert package.calibration_params[selected_key] is not None
+    if method == "ispat":
+        assert package.calibration_params["name"] == "IS-PAT"
+        assert package.calibration_params["auto_select_k"] is True
 
     index_file = output_dir / "calibration_package" / "index.json"
     index = json.loads(index_file.read_text(encoding="utf-8"))

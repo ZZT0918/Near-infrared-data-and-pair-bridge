@@ -4,13 +4,14 @@
     - A、B 波长可相同也可不同；若不同，先把 B 插值到 A 的波长轴。
     - 用与「模型校正」完全一致的校正方法(CalibrationRegistry)训练校正器。
     - 若勾选「IS-PAT 逐行配对」，把 A、B 的每一行一一对应作为配对样本，
-      供 ispat（及其它支持配对的方法，如 ds）做逐行监督校正。
+      供 IS-PAT（内部键 ispat）及其它配对方法做逐行监督校正。
     - 保存为独立校正包目录，可在「模型判断」页加载。
 """
 import numpy as np
 import pandas as pd
 from pathlib import Path
 from .base_worker import BaseWorker
+from core.constants import calibration_method_label
 from core.wavelength_selection import select_from_config
 import logging
 
@@ -50,6 +51,29 @@ class CalibrationPackageWorker(BaseWorker):
             return None, [], []
         X = df[wl_cols].values.astype(np.float64)
         return X, wavelengths, wl_cols
+
+    @staticmethod
+    def _extract_labels(df, preferred=""):
+        """读取配对标签列，用于 IS-PAT 自动 K 的分层交叉验证。"""
+        candidates = [
+            preferred,
+            "分组",
+            "类别",
+            "标签",
+            "label",
+            "Label",
+            "class",
+            "Class",
+        ]
+        column_lookup = {
+            str(column).strip().lower(): column for column in df.columns
+        }
+        for candidate in candidates:
+            key = str(candidate or "").strip().lower()
+            column = column_lookup.get(key)
+            if column is not None:
+                return df[column].to_numpy()
+        return None
 
     # ------------------------------------------------------------------
     def do_work(self):
@@ -97,10 +121,15 @@ class CalibrationPackageWorker(BaseWorker):
                 f"[{wl_b[0]:.2f}-{wl_b[-1]:.2f}]", "INFO")
 
             cal_name = self.config.get("calibration_method", "mean_std")
+            method_label = calibration_method_label(cal_name)
             paired = bool(self.config.get("paired", False))
             pds_window = int(self.config.get("pds_window", 5))
             n_components = int(self.config.get("n_components", 20))
             cv_folds = int(self.config.get("cv_folds", 5))
+            cv_repeats = int(self.config.get("cv_repeats", 5))
+            auto_select_k = bool(
+                self.config.get("auto_select_k", cal_name == "ispat")
+            )
 
             self.emit_progress(20, "波长对齐...")
 
@@ -136,6 +165,7 @@ class CalibrationPackageWorker(BaseWorker):
             # ---- 逐行配对（1:1）----
             X_paired_source = None
             X_paired_target = None
+            y_paired_source = None
             if paired:
                 n_pair = min(X_a.shape[0], X_b_aligned.shape[0])
                 if n_pair < 1:
@@ -143,12 +173,22 @@ class CalibrationPackageWorker(BaseWorker):
                 else:
                     X_paired_source = X_a[:n_pair]
                     X_paired_target = X_b_aligned[:n_pair]
+                    labels_a = self._extract_labels(
+                        df_a, self.config.get("label_column", "")
+                    )
+                    if labels_a is not None:
+                        y_paired_source = np.asarray(labels_a)[:n_pair]
                     self.emit_log(
                         f"逐行配对启用: A、B 前 {n_pair} 行一一对应", "INFO")
                     if X_a.shape[0] != X_b_aligned.shape[0]:
                         self.emit_log(
                             f"注意: A({X_a.shape[0]})与B({X_b_aligned.shape[0]})"
                             f"行数不同，按前 {n_pair} 行对齐", "WARNING")
+            elif cal_name == "ispat" and auto_select_k:
+                self.emit_log(
+                    "IS-PAT 自动 K 需要逐行配对；本次将回退为固定 K",
+                    "WARNING",
+                )
 
             # ---- 用与模型校正一致的方法拟合校正器 ----
             from core.calibration.registry import CalibrationRegistry
@@ -156,26 +196,32 @@ class CalibrationPackageWorker(BaseWorker):
                 pds_window=pds_window,
                 n_components=n_components,
                 cv_folds=cv_folds,
+                cv_repeats=cv_repeats,
+                auto_select_k=auto_select_k,
                 random_state=42,
             )
             calibrator = calib_registry.get(cal_name)
             if calibrator is None:
-                self.error.emit(f"校正方法不存在: {cal_name}")
+                self.error.emit(f"校正方法不存在: {method_label}")
                 return
 
             try:
+                fit_kwargs = {}
+                if cal_name == "ispat" and y_paired_source is not None:
+                    fit_kwargs["y_paired_source"] = y_paired_source
                 calibrator.fit(
                     X_a, X_b_aligned,
                     X_paired_source=X_paired_source,
                     X_paired_target=X_paired_target,
+                    **fit_kwargs,
                 )
             except Exception as e:
                 import traceback
                 logger.error(traceback.format_exc())
-                self.error.emit(f"校正器拟合失败 [{cal_name}]: {e}")
+                self.error.emit(f"校正器拟合失败 [{method_label}]: {e}")
                 return
 
-            self.emit_log(f"校正器拟合完成: {cal_name}"
+            self.emit_log(f"校正器拟合完成: {method_label}"
                           + ("（逐行配对）" if X_paired_source is not None else ""),
                           "SUCCESS")
             calibration_params = calibrator.get_params()
@@ -193,6 +239,29 @@ class CalibrationPackageWorker(BaseWorker):
                     f"校正集折外得分={calibration_params.get('cv_score')}",
                     "INFO",
                 )
+            elif cal_name == "ispat":
+                selected_k = calibration_params.get(
+                    "selected_n_components"
+                )
+                if selected_k is not None:
+                    metric_label = (
+                        "重构RMSE"
+                        if calibration_params.get("selection_metric")
+                        == "negative_rmse"
+                        else "分类准确率"
+                    )
+                    self.emit_log(
+                        "IS-PAT 自动选参: "
+                        f"K={selected_k}, "
+                        f"准则={metric_label}, "
+                        f"CV得分={calibration_params.get('cv_score')}",
+                        "INFO",
+                    )
+                else:
+                    self.emit_log(
+                        f"IS-PAT 使用固定 K={calibration_params.get('n_components')}",
+                        "INFO",
+                    )
 
             if self.is_cancelled():
                 return
@@ -247,8 +316,13 @@ class CalibrationPackageWorker(BaseWorker):
                     "source_original_wavelengths": original_wl_a,
                     "target_original_wavelengths": original_wl_b,
                     "n_components": n_components,
+                    "selected_n_components": calibration_params.get(
+                        "selected_n_components"
+                    ),
+                    "auto_select_k": auto_select_k,
                     "pds_window": pds_window,
                     "cv_folds": cv_folds,
+                    "cv_repeats": cv_repeats,
                     "calibration_params": calibration_params,
                     "mean_diff_before": before,
                     "mean_diff_after": after,
@@ -265,14 +339,24 @@ class CalibrationPackageWorker(BaseWorker):
 
             # 生成一个可展示的摘要表
             summary = pd.DataFrame([{
-                "校正方法": cal_name,
+                "校正方法": method_label,
                 "逐行配对": "是" if package.paired else "否",
                 "选中超参数": (
                     f"alpha={calibration_params.get('selected_alpha')}"
                     if cal_name == "ds_ridge_cv"
                     else (
-                        f"K={calibration_params.get('selected_n_components')}"
-                        if cal_name == "ds_pcr_cv"
+                        (
+                            f"K={calibration_params.get('selected_n_components')}"
+                            if calibration_params.get(
+                                "selected_n_components"
+                            ) is not None
+                            else (
+                                f"固定K={calibration_params.get('n_components')}"
+                                if cal_name == "ispat"
+                                else "-"
+                            )
+                        )
+                        if cal_name in {"ds_pcr_cv", "ispat"}
                         else "-"
                     )
                 ),

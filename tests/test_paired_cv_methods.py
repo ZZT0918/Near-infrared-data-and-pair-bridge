@@ -27,6 +27,7 @@ def test_registry_exposes_new_methods():
     assert registry.get("ds_pcr_cv") is not None
     assert "ds_ridge_cv" in CALIBRATION_METHOD_LABELS
     assert "ds_pcr_cv" in CALIBRATION_METHOD_LABELS
+    assert CALIBRATION_METHOD_LABELS["ispat"] == "IS-PAT"
 
 
 def test_ridge_ds_matches_closed_form_and_uses_cv():

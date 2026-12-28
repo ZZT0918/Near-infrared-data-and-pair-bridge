@@ -50,6 +50,7 @@ python -m pip install xgboost lightgbm
 ### 3. 数据校准
 
 - 支持 Mean-Std、CORAL、SBC、DS、PDS、分段 DS、PCA 系列、CCA、TCA、岭正则 DS 和 DS-PCR 等方法。
+- IS-PAT 在逐行配对样本上自动搜索整数主成分数 `K=10–30`，默认执行 5×5 重复交叉验证，并在得分相同时选择较小 K。
 - 支持源域建模、目标域迁移、源模型预测和评估对比。
 
 ### 4. 校正包与预测

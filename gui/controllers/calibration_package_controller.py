@@ -3,6 +3,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QInputDialog, QMessageBox
+from core.constants import IS_PAT_CV_REPEATS
 from core.workspace_store import WorkspaceStore
 from utils.paths import create_task_output_dir
 import logging
@@ -98,7 +99,10 @@ class CalibrationPackageController(QObject):
         if method_index >= 0:
             p.method_combo.setCurrentIndex(method_index)
         p.paired_check.setChecked(bool(config.get("paired", False)))
+        auto_select_k = bool(config.get("auto_select_k", True))
+        p.auto_k_check.setChecked(auto_select_k)
         p.pca_comp_spin.setValue(int(config.get("n_components", 20)))
+        p._sync_k_controls()
         p.pds_window_spin.setValue(int(config.get("pds_window", 5)))
         p.cv_folds_spin.setValue(int(config.get("cv_folds", 5)))
         p.wavelength_range.set_config(
@@ -112,9 +116,11 @@ class CalibrationPackageController(QObject):
         config = {
             "calibration_method": p.method_combo.currentData(),
             "paired": p.paired_check.isChecked(),
+            "auto_select_k": p.auto_k_check.isChecked(),
             "n_components": p.pca_comp_spin.value(),
             "pds_window": p.pds_window_spin.value(),
             "cv_folds": p.cv_folds_spin.value(),
+            "cv_repeats": IS_PAT_CV_REPEATS,
         }
         config.update(p.wavelength_range.config())
         return config

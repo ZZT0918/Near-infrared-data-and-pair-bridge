@@ -13,6 +13,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 
 from app import AppContext
+from core.constants import APP_NAME
 from gui.i18n import get_language_manager
 from gui.main_window import MainWindow
 from gui.styles import load_stylesheet
@@ -24,7 +25,7 @@ def main():
     os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "1"
     
     app = QApplication(sys.argv)
-    app.setApplicationName("光谱数据提取与跨仪器建模分析系统V1.0")
+    app.setApplicationName(APP_NAME)
     app.setApplicationVersion("1.0.0")
     app.setOrganizationName("HyperSpec NIR Lab")
 

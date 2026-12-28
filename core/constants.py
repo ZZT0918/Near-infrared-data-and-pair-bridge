@@ -1,5 +1,7 @@
 """全局常量定义"""
 
+APP_NAME = "光谱数据提取与跨仪器建模分析系统V1.0"
+
 RANDOM_SEED = 42
 CV_FOLDS = 5
 INNER_CV_FOLDS = 3
@@ -53,6 +55,17 @@ CALIBRATION_METHOD_LABELS = {
     "ds_ridge_cv": "DS（岭正则，CV选参）",
     "ds_pcr_cv": "DS-PCR（CV选主成分）",
 }
+
+
+def calibration_method_label(name: str) -> str:
+    """Return a stable user-facing calibration method name."""
+    return CALIBRATION_METHOD_LABELS.get(str(name), str(name))
+
+
+IS_PAT_K_MIN = 10
+IS_PAT_K_MAX = 30
+IS_PAT_CV_FOLDS = 5
+IS_PAT_CV_REPEATS = 5
 
 # 评估指标
 METRICS = ["Accuracy", "Balanced_Accuracy", "F1_Macro", "Composite"]

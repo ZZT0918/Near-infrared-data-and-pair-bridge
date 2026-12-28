@@ -6,7 +6,12 @@ from typing import Callable, Iterable, Optional
 
 import numpy as np
 from sklearn.decomposition import PCA
-from sklearn.model_selection import KFold, StratifiedKFold
+from sklearn.model_selection import (
+    KFold,
+    RepeatedKFold,
+    RepeatedStratifiedKFold,
+    StratifiedKFold,
+)
 
 from .base import BaseCalibrator
 
@@ -32,8 +37,9 @@ def _paired_matrices(X_paired_source, X_paired_target):
     return Xs[:n], Xt[:n]
 
 
-def _make_folds(X_target, y, n_splits, random_state):
+def _make_folds(X_target, y, n_splits, random_state, cv_repeats=1):
     n_splits = max(2, min(int(n_splits), len(X_target)))
+    cv_repeats = max(1, int(cv_repeats))
     if y is not None:
         y = np.asarray(y)
         if len(y) != len(X_target):
@@ -41,20 +47,37 @@ def _make_folds(X_target, y, n_splits, random_state):
         class_counts = [int(np.sum(y == cls)) for cls in np.unique(y)]
         if class_counts and min(class_counts) >= 2:
             n_splits = min(n_splits, min(class_counts))
-            splitter = StratifiedKFold(
-                n_splits=n_splits, shuffle=True, random_state=random_state
-            )
+            if cv_repeats > 1:
+                splitter = RepeatedStratifiedKFold(
+                    n_splits=n_splits,
+                    n_repeats=cv_repeats,
+                    random_state=random_state,
+                )
+            else:
+                splitter = StratifiedKFold(
+                    n_splits=n_splits,
+                    shuffle=True,
+                    random_state=random_state,
+                )
             return list(splitter.split(X_target, y))
-    splitter = KFold(
-        n_splits=n_splits, shuffle=True, random_state=random_state
-    )
+    if cv_repeats > 1:
+        splitter = RepeatedKFold(
+            n_splits=n_splits,
+            n_repeats=cv_repeats,
+            random_state=random_state,
+        )
+    else:
+        splitter = KFold(
+            n_splits=n_splits, shuffle=True, random_state=random_state
+        )
     return list(splitter.split(X_target))
 
 
 class _PairableCVCalibrator(BaseCalibrator):
-    def __init__(self, cv_folds=5, random_state=42):
+    def __init__(self, cv_folds=5, cv_repeats=1, random_state=42):
         super().__init__()
         self.cv_folds = int(cv_folds)
+        self.cv_repeats = max(1, int(cv_repeats))
         self.random_state = int(random_state)
         self.candidate_grid_ = []
         self.selection_scores_ = {}
@@ -75,7 +98,11 @@ class _PairableCVCalibrator(BaseCalibrator):
             raise ValueError("配对标签数与配对样本数不一致")
 
         folds = _make_folds(
-            Xt, y, self.cv_folds, self.random_state
+            Xt,
+            y,
+            self.cv_folds,
+            self.random_state,
+            cv_repeats=self.cv_repeats,
         )
         scores = {}
         use_classifier = y is not None and cv_evaluator is not None
@@ -147,6 +174,7 @@ class _PairableCVCalibrator(BaseCalibrator):
             "selection_metric": self.selection_metric_,
             "cv_score": self.cv_score_,
             "cv_folds": self.cv_folds,
+            "cv_repeats": self.cv_repeats,
             "paired_n": self.paired_n_,
         }
 

@@ -1,10 +1,16 @@
-"""PCA校正方法: pca_source, ispat, pca_coral"""
+"""PCA校正方法: pca_source、IS-PAT、pca_coral"""
 import numpy as np
 from sklearn.decomposition import PCA
 from .base import BaseCalibrator
+from .paired_cv_methods import _PairableCVCalibrator
+from core.constants import IS_PAT_K_MAX, IS_PAT_K_MIN
 import logging
 
 logger = logging.getLogger(__name__)
+
+IS_PAT_COMPONENT_GRID = tuple(
+    range(IS_PAT_K_MIN, IS_PAT_K_MAX + 1)
+)
 
 
 class PCASourceCalibrator(BaseCalibrator):
@@ -27,26 +33,101 @@ class PCASourceCalibrator(BaseCalibrator):
         return self._pca.inverse_transform(X_pca)
 
 
-class ISPATCalibrator(BaseCalibrator):
-    """PCA配对校正
+class ISPATCalibrator(_PairableCVCalibrator):
+    """IS-PAT 配对仿射迁移校正。
 
     两种模式：
     1) 有配对样本 (X_paired_source / X_paired_target 一一对应，逐行同一样品)：
        用配对样本分别拟合源域和目标域 PCA，并在得分空间用最小二乘学习
-       目标域得分 -> 源域得分 的线性映射 (含偏置)。
+       目标域得分 -> 源域得分 的仿射映射 (含偏置)。
+       启用自动选参时，在候选 K 上执行重复交叉验证，并优先选择同分中的
+       较小 K。
     2) 无配对样本：退回 Procrustes 旋转对齐（无监督，仅按主成分方向对齐）。
+
+    方法键为 ``ispat``。
     """
-    def __init__(self, n_components=20):
-        super().__init__()
-        self._name = "ispat"
-        self.n_components = n_components
+    def __init__(
+        self,
+        n_components=20,
+        auto_select_k=False,
+        component_grid=None,
+        cv_folds=5,
+        cv_repeats=5,
+        random_state=42,
+    ):
+        super().__init__(
+            cv_folds=cv_folds,
+            cv_repeats=cv_repeats,
+            random_state=random_state,
+        )
+        self._name = "IS-PAT"
+        self.n_components = int(n_components)
+        self.auto_select_k = bool(auto_select_k)
+        self.component_grid = tuple(
+            int(value)
+            for value in (
+                component_grid
+                if component_grid is not None
+                else IS_PAT_COMPONENT_GRID
+            )
+        )
+        self.selected_n_components_ = None
         self._pca_source = None
         self._pca_target = None
         self._rotation = None      # 无监督模式：旋转矩阵
         self._W = None             # 配对模式：得分线性映射 (n_comp+1, n_comp)
         self._paired_mode = False
 
-    def fit(self, X_source, X_target, X_paired_source=None, X_paired_target=None):
+    def _fit_fixed(self, Xs, Xt, candidate):
+        k = int(candidate)
+        max_k = min(len(Xs), Xs.shape[1], Xt.shape[1])
+        if k < 1 or k > max_k:
+            raise ValueError(
+                f"IS-PAT 主成分数 K={k} 不适用于当前配对样本"
+                f"（允许范围 1-{max_k}）"
+            )
+
+        self._pca_source = PCA(n_components=k)
+        self._pca_target = PCA(n_components=k)
+        self._pca_source.fit(Xs)
+        self._pca_target.fit(Xt)
+
+        S_scores = self._pca_source.transform(Xs)
+        T_scores = self._pca_target.transform(Xt)
+        T_aug = np.hstack([T_scores, np.ones((T_scores.shape[0], 1))])
+        self._W = np.linalg.lstsq(T_aug, S_scores, rcond=None)[0]
+        self.n_components = k
+        self._paired_mode = True
+        self._fitted = True
+        return self
+
+    def _new_for_candidate(self, candidate):
+        return ISPATCalibrator(
+            n_components=int(candidate),
+            auto_select_k=False,
+            component_grid=(int(candidate),),
+            cv_folds=self.cv_folds,
+            cv_repeats=self.cv_repeats,
+            random_state=self.random_state,
+        )
+
+    def _valid_auto_candidates(self, Xs, Xt):
+        max_k = min(len(Xs), Xs.shape[1], Xt.shape[1])
+        return sorted({
+            int(k)
+            for k in self.component_grid
+            if 1 <= int(k) <= max_k
+        })
+
+    def fit(
+        self,
+        X_source,
+        X_target,
+        X_paired_source=None,
+        X_paired_target=None,
+        y_paired_source=None,
+        cv_evaluator=None,
+    ):
         # ---- 配对模式：逐行一一对应的监督映射 ----
         use_paired = (
             X_paired_source is not None and X_paired_target is not None
@@ -58,32 +139,48 @@ class ISPATCalibrator(BaseCalibrator):
             n = min(len(Xps), len(Xpt))  # 保证逐行一一对应
             Xps, Xpt = Xps[:n], Xpt[:n]
             X_fit_source, X_fit_target = Xps, Xpt
+            self.paired_n_ = n
+
+            if self.auto_select_k:
+                candidates = self._valid_auto_candidates(Xps, Xpt)
+                if not candidates:
+                    raise ValueError(
+                        "IS-PAT 自动 K 没有可用候选值；"
+                        f"候选范围 {list(self.component_grid)} "
+                        f"超出当前样本/波段上限 {min(n, Xps.shape[1], Xpt.shape[1])}"
+                    )
+                selected = self._select_parameter(
+                    candidates,
+                    Xps,
+                    Xpt,
+                    y_paired_source=y_paired_source,
+                    cv_evaluator=cv_evaluator,
+                )
+                self.selected_n_components_ = int(selected)
+                return self._fit_fixed(Xps, Xpt, selected)
+
+            self.selected_n_components_ = None
+            self._fit_fixed(Xps, Xpt, self.n_components)
+            return self
         else:
             X_fit_source = np.atleast_2d(np.asarray(X_source, dtype=float))
             X_fit_target = np.atleast_2d(np.asarray(X_target, dtype=float))
+            self.paired_n_ = 0
+            self.selected_n_components_ = None
 
-        n_comp = min(self.n_components, X_fit_source.shape[1],
-                     X_fit_source.shape[0], X_fit_target.shape[0])
+        n_comp = min(
+            self.n_components,
+            X_fit_source.shape[1],
+            X_fit_target.shape[1],
+            X_fit_source.shape[0],
+            X_fit_target.shape[0],
+        )
         n_comp = max(1, n_comp)
 
         self._pca_source = PCA(n_components=n_comp)
         self._pca_target = PCA(n_components=n_comp)
         self._pca_source.fit(X_fit_source)
         self._pca_target.fit(X_fit_target)
-
-        if use_paired:
-            try:
-                S_scores = self._pca_source.transform(Xps)   # (n, n_comp) 源域得分
-                T_scores = self._pca_target.transform(Xpt)   # (n, n_comp) 目标域得分
-                # 在得分空间解 目标->源：加一列偏置项后最小二乘
-                T_aug = np.hstack([T_scores, np.ones((T_scores.shape[0], 1))])
-                self._W, _, _, _ = np.linalg.lstsq(T_aug, S_scores, rcond=None)
-                self._paired_mode = True
-                self._fitted = True
-                return self
-            except Exception:
-                # 配对求解失败则退回无监督
-                self._paired_mode = False
 
         # ---- 无监督模式：Procrustes 旋转对齐 ----
         S = self._pca_source.components_  # (n_comp, n_features)
@@ -107,6 +204,50 @@ class ISPATCalibrator(BaseCalibrator):
         scores_rotated = scores @ self._rotation.T
         return self._pca_source.inverse_transform(scores_rotated)
 
+    def get_params(self):
+        auto_select_k = bool(getattr(self, "auto_select_k", False))
+        selected_k = getattr(
+            self, "selected_n_components_", None
+        )
+        params = {
+            "name": "IS-PAT",
+            "method_key": "ispat",
+            "n_components": int(
+                getattr(self, "n_components", 20)
+            ),
+            "auto_select_k": auto_select_k,
+            "selected_n_components": selected_k,
+            "component_grid": list(
+                getattr(
+                    self,
+                    "component_grid",
+                    IS_PAT_COMPONENT_GRID,
+                )
+            ),
+            "paired_mode": self._paired_mode,
+        }
+        if self._paired_mode:
+            selected_k_for_count = int(
+                selected_k
+                if selected_k is not None
+                else getattr(self, "n_components", 20)
+            )
+            params["n_parameters"] = int(
+                selected_k_for_count**2 + selected_k_for_count
+            )
+        if hasattr(self, "candidate_grid_"):
+            params.update(self._selection_params())
+        else:
+            params.update({
+                "candidate_grid": [],
+                "selection_scores": {},
+                "selection_metric": "",
+                "cv_score": None,
+                "cv_folds": int(getattr(self, "cv_folds", 5)),
+                "cv_repeats": int(getattr(self, "cv_repeats", 5)),
+                "paired_n": int(getattr(self, "paired_n_", 0)),
+            })
+        return params
 
 class PCACoralCalibrator(BaseCalibrator):
     """PCA + CORAL"""

@@ -9,7 +9,13 @@ import logging
 import json
 import joblib
 
-from core.constants import RANDOM_SEED, CV_FOLDS, COMPOSITE_WEIGHTS
+from core.constants import (
+    CV_FOLDS,
+    COMPOSITE_WEIGHTS,
+    IS_PAT_CV_REPEATS,
+    RANDOM_SEED,
+    calibration_method_label,
+)
 from core.preprocessing.registry import PreprocessorRegistry
 from core.selection.registry import BandSelectorRegistry
 from core.models.classifier_factory import ClassifierFactory
@@ -27,13 +33,27 @@ class CalibrationEvaluator:
     流程: 源域建模 -> 目标域迁移 -> 源域模型预测目标域 -> 评估
     """
     
-    def __init__(self, cv_folds=CV_FOLDS, random_seed=RANDOM_SEED, top_n=10):
+    def __init__(
+        self,
+        cv_folds=CV_FOLDS,
+        random_seed=RANDOM_SEED,
+        top_n=10,
+        auto_select_k=True,
+        cv_repeats=IS_PAT_CV_REPEATS,
+    ):
         self.cv_folds = cv_folds
         self.random_seed = random_seed
         self.top_n = top_n
+        self.auto_select_k = bool(auto_select_k)
+        self.cv_repeats = int(cv_repeats)
         self.prep_registry = PreprocessorRegistry()
         self.selector_registry = BandSelectorRegistry()
-        self.calibration_registry = CalibrationRegistry()
+        self.calibration_registry = CalibrationRegistry(
+            cv_folds=self.cv_folds,
+            cv_repeats=self.cv_repeats,
+            auto_select_k=self.auto_select_k,
+            random_state=self.random_seed,
+        )
         self.results: List[Dict] = []
     
     def evaluate(self, X_source: np.ndarray, y_source: np.ndarray,
@@ -115,10 +135,15 @@ class CalibrationEvaluator:
                     for cal_name in calibration_methods:
                         current += 1
                         run_id += 1
+                        method_label = calibration_method_label(cal_name)
                         
                         if progress_callback:
                             pct = int(current / total * 100)
-                            progress_callback(pct, f"[{current}/{total}] {prep_name}|{sel_name}|{model_name}|{cal_name}")
+                            progress_callback(
+                                pct,
+                                f"[{current}/{total}] {prep_name}|"
+                                f"{sel_name}|{model_name}|{method_label}",
+                            )
                         
                         if cancel_check and cancel_check():
                             return self._build_results_df()
@@ -129,8 +154,35 @@ class CalibrationEvaluator:
                             if calibrator is None:
                                 continue
                             
-                            calibrator.fit(X_source, X_target1,
-                                         X_paired_source, X_paired_target)
+                            fit_kwargs = {}
+                            if (
+                                cal_name == "ispat"
+                                and self.auto_select_k
+                                and X_paired_source is not None
+                                and len(X_paired_source) == len(y_source)
+                            ):
+                                def cv_score(calibrated, labels):
+                                    prepared = preprocessor.transform(
+                                        calibrated
+                                    )
+                                    selected = selector.transform(prepared)
+                                    return accuracy_score(
+                                        labels,
+                                        classifier.predict(selected),
+                                    )
+
+                                fit_kwargs.update(
+                                    y_paired_source=y_source,
+                                    cv_evaluator=cv_score,
+                                )
+
+                            calibrator.fit(
+                                X_source,
+                                X_target1,
+                                X_paired_source,
+                                X_paired_target,
+                                **fit_kwargs,
+                            )
                             
                             # 目标域1迁移 -> 预处理 -> 波段筛选 -> 预测
                             X_t1_cal = calibrator.transform(X_target1)
@@ -160,7 +212,7 @@ class CalibrationEvaluator:
                                 "波段方案": sel_name,
                                 "预处理": prep_name,
                                 "模型": model_name,
-                                "迁移方法": cal_name,
+                                "迁移方法": method_label,
                                 "CV_Accuracy": cv_metrics["accuracy"],
                                 "CV_BalAcc_Mean": cv_metrics["balanced_accuracy"],
                                 "CV_F1_Macro": cv_metrics["f1_macro"],
@@ -182,7 +234,9 @@ class CalibrationEvaluator:
                             self.results.append(result)
                             
                         except Exception as e:
-                            logger.warning(f"校正评估失败 [{cal_name}]: {e}")
+                            logger.warning(
+                                f"校正评估失败 [{method_label}]: {e}"
+                            )
                             continue
         
         # 保存Top N

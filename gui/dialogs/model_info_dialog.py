@@ -2,6 +2,7 @@
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QFormLayout, 
                                 QLabel, QPushButton, QGroupBox)
 from PySide6.QtCore import Qt
+from core.constants import calibration_method_label
 
 
 class ModelInfoDialog(QDialog):
@@ -22,7 +23,12 @@ class ModelInfoDialog(QDialog):
                 ("模型名称", metadata.get("model_name", "-")),
                 ("预处理方法", metadata.get("preprocessing_name", "-")),
                 ("波段筛选", metadata.get("selection_name", "-")),
-                ("校正方法", metadata.get("calibration_name", "-")),
+                (
+                    "校正方法",
+                    calibration_method_label(
+                        metadata.get("calibration_name", "-")
+                    ),
+                ),
                 ("波长轴长度", str(metadata.get("n_wavelengths", "-"))),
                 ("选定波段数", str(metadata.get("n_selected_bands", "-"))),
                 ("类别列表", str(metadata.get("class_labels", []))),

@@ -4,7 +4,11 @@ from .base import BaseCalibrator
 from .standard_methods import (NoneCalibrator, MeanStdCalibrator,
                                CORALCalibrator, SBCCalibrator, DSCalibrator)
 from .pds import PDSCalibrator, PiecewiseDSCalibrator
-from .pca_methods import PCASourceCalibrator, ISPATCalibrator, PCACoralCalibrator
+from .pca_methods import (
+    ISPATCalibrator,
+    PCASourceCalibrator,
+    PCACoralCalibrator,
+)
 from .domain_adaptation import CCAAlignCalibrator, TCACalibrator
 from .paired_cv_methods import RidgeDSTransfer, DSPCRTransfer
 

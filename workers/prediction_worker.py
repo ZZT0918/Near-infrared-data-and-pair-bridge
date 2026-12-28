@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 from pathlib import Path
 from .base_worker import BaseWorker
+from core.constants import calibration_method_label
 import logging
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,11 @@ class PredictionWorker(BaseWorker):
 
                 self.emit_log(f"已加载模型: {meta.model_name or 'N/A'}", "INFO")
                 self.emit_log(f"预处理: {meta.preprocessing_name or 'N/A'}", "INFO")
-                self.emit_log(f"校正方法: {meta.calibration_name or 'none'}", "INFO")
+                self.emit_log(
+                    "校正方法: "
+                    f"{calibration_method_label(meta.calibration_name or 'none')}",
+                    "INFO",
+                )
                 if wavelengths:
                     self.emit_log(
                         f"模型波长范围: [{wavelengths[0]:.2f}-{wavelengths[-1]:.2f}], "
@@ -93,15 +98,25 @@ class PredictionWorker(BaseWorker):
                                 if self._cal_package.calibration_name
                                 == "ds_ridge_cv"
                                 else (
-                                    "K="
-                                    f"{cal_params.get('selected_n_components')}"
+                                    "K={}".format(
+                                        cal_params.get(
+                                            "selected_n_components"
+                                        )
+                                        if cal_params.get(
+                                            "selected_n_components"
+                                        ) is not None
+                                        else cal_params.get(
+                                            "n_components"
+                                        )
+                                    )
                                     if self._cal_package.calibration_name
-                                    == "ds_pcr_cv"
+                                    in {"ds_pcr_cv", "ispat"}
                                     else ""
                                 )
                             )
                             self.emit_log(
-                                f"已加载校正包: 方法={self._cal_package.calibration_name}, "
+                                "已加载校正包: 方法="
+                                f"{calibration_method_label(self._cal_package.calibration_name)}, "
                                 f"逐行配对={'是' if self._cal_package.paired else '否'}, "
                                 f"B{self._cal_package.metadata.get('n_target_bands', len(self._cal_package.target_wavelengths))}"
                                 f"波段→A{len(self._cal_package.source_wavelengths)}波段"

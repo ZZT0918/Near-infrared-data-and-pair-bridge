@@ -2,6 +2,7 @@
 from pathlib import Path
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QInputDialog, QMessageBox
+from core.constants import IS_PAT_CV_REPEATS
 from core.workspace_store import WorkspaceStore
 from utils.paths import create_task_output_dir
 import logging
@@ -97,6 +98,10 @@ class CalibrationController(QObject):
             if index >= 0:
                 p.label_col_combo.setCurrentIndex(index)
         p.cv_folds_spin.setValue(int(config.get("cv_folds", 5)))
+        p.auto_k_check.setChecked(
+            bool(config.get("auto_select_k", True))
+        )
+        p.pca_comp_spin.setValue(int(config.get("n_components", 20)))
         p.topn_spin.setValue(int(config.get("topn", 10)))
         p.pds_window_spin.setValue(int(config.get("pds_window", 5)))
         p.external_test_spin.setValue(
@@ -174,6 +179,9 @@ class CalibrationController(QObject):
             "models": models,
             "label_column": p.label_col_combo.currentText(),
             "cv_folds": p.cv_folds_spin.value(),
+            "cv_repeats": IS_PAT_CV_REPEATS,
+            "auto_select_k": p.auto_k_check.isChecked(),
+            "n_components": p.pca_comp_spin.value(),
             "topn": p.topn_spin.value(),
             "pds_window": p.pds_window_spin.value(),
             "external_test_per_class": p.external_test_spin.value(),

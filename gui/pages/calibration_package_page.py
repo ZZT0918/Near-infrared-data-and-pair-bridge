@@ -13,7 +13,14 @@ from gui.widgets.pandas_table_widget import PandasTableWidget
 from gui.widgets.wavelength_range_selector import WavelengthRangeSelector
 from gui.widgets.preset_bar import PresetBar
 from gui.controllers.calibration_package_controller import CalibrationPackageController
-from core.constants import CALIBRATION_METHODS, CALIBRATION_METHOD_LABELS
+from core.constants import (
+    CALIBRATION_METHODS,
+    CALIBRATION_METHOD_LABELS,
+    IS_PAT_CV_FOLDS,
+    IS_PAT_CV_REPEATS,
+    IS_PAT_K_MAX,
+    IS_PAT_K_MIN,
+)
 
 
 class CalibrationPackagePage(QWidget):
@@ -76,10 +83,29 @@ class CalibrationPackagePage(QWidget):
         self.paired_check = QCheckBox("IS-PAT 逐行配对 (A、B 每行一一对应)")
         mf.addRow("", self.paired_check)
 
+        self.auto_k_check = QCheckBox(
+            f"IS-PAT 自动选择 K ({IS_PAT_K_MIN}-{IS_PAT_K_MAX}，"
+            f"{IS_PAT_CV_REPEATS} 次重复 CV)"
+        )
+        self.auto_k_check.setChecked(True)
+        self.auto_k_check.setToolTip(
+            "配对样本上自动搜索 K=10-30；同分时选择较小 K。"
+            "模型校正流程按验证集分类准确率选 K；独立校正包按重构 RMSE 选 K。"
+        )
+        mf.addRow("", self.auto_k_check)
+
         self.pca_comp_spin = QSpinBox()
         self.pca_comp_spin.setRange(1, 100)
         self.pca_comp_spin.setValue(20)
-        mf.addRow("PCA/DS-PCR主成分数:", self.pca_comp_spin)
+        mf.addRow("主成分数 K:", self.pca_comp_spin)
+        self.auto_k_check.toggled.connect(
+            self._sync_k_controls
+        )
+        self.paired_check.toggled.connect(self._sync_k_controls)
+        self.method_combo.currentIndexChanged.connect(
+            self._sync_k_controls
+        )
+        self._sync_k_controls()
 
         self.pds_window_spin = QSpinBox()
         self.pds_window_spin.setRange(1, 20)
@@ -88,9 +114,10 @@ class CalibrationPackagePage(QWidget):
 
         self.cv_folds_spin = QSpinBox()
         self.cv_folds_spin.setRange(2, 20)
-        self.cv_folds_spin.setValue(5)
+        self.cv_folds_spin.setValue(IS_PAT_CV_FOLDS)
         self.cv_folds_spin.setToolTip(
-            "岭正则DS与DS-PCR仅使用配对校正样本选择超参数"
+            "IS-PAT 自动 K、岭正则DS与DS-PCR仅使用配对校正样本选择超参数；"
+            f"IS-PAT 自动 K 重复 {IS_PAT_CV_REPEATS} 次。"
         )
         mf.addRow("选参CV折数:", self.cv_folds_spin)
 
@@ -105,7 +132,8 @@ class CalibrationPackagePage(QWidget):
             "· 校正方法与「模型校正」使用同一套算法。\n"
             "· A、B 波长可不同，将自动把 B 插值到 A 的波长轴。\n"
             "· 勾选逐行配对时，A、B 前 N 行按同一样品一一对应做监督校正\n"
-            "  (对 ispat、DS、岭正则DS、DS-PCR 等配对方法生效)。\n"
+            "  (对 IS-PAT、DS、岭正则DS、DS-PCR 等配对方法生效)。\n"
+            "· IS-PAT 默认在 K=10-30 上执行 5×5 重复交叉验证，同分取较小 K。\n"
             "· 岭正则DS选择正则强度，DS-PCR选择主成分数；两者均只使用\n"
             "  当前配对校正样本完成交叉验证，独立测试数据不参与选参。\n"
             "· 保存的校正包可在「模型判断」页加载：先把待判断数据迁移到\n"
@@ -149,6 +177,17 @@ class CalibrationPackagePage(QWidget):
         self.log_edit = LogTextEdit()
         self.result_tabs.addTab(self.log_edit, "日志")
         main_layout.addWidget(self.result_tabs)
+
+    def _sync_k_controls(self, *_args):
+        """仅在 IS-PAT 配对自动选 K 时禁用固定 K 输入。"""
+        is_ispat = self.method_combo.currentData() == "ispat"
+        self.auto_k_check.setEnabled(is_ispat)
+        auto_k_active = (
+            is_ispat
+            and self.paired_check.isChecked()
+            and self.auto_k_check.isChecked()
+        )
+        self.pca_comp_spin.setEnabled(not auto_k_active)
 
     # ------------------------------------------------------------------
     def set_from_calibration(self, source_file: str = "", target_file: str = ""):

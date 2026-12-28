@@ -14,6 +14,10 @@ from gui.controllers.calibration_controller import CalibrationController
 from core.constants import (
     CALIBRATION_METHODS,
     CALIBRATION_METHOD_LABELS,
+    IS_PAT_CV_FOLDS,
+    IS_PAT_CV_REPEATS,
+    IS_PAT_K_MAX,
+    IS_PAT_K_MIN,
     PREPROCESSING_METHODS,
     MODEL_NAMES,
 )
@@ -104,8 +108,32 @@ class CalibrationPage(QWidget):
 
         self.cv_folds_spin = QSpinBox()
         self.cv_folds_spin.setRange(2, 20)
-        self.cv_folds_spin.setValue(5)
+        self.cv_folds_spin.setValue(IS_PAT_CV_FOLDS)
         cf.addRow("CV折数:", self.cv_folds_spin)
+
+        self.auto_k_check = QCheckBox(
+            f"IS-PAT 自动选择 K ({IS_PAT_K_MIN}-{IS_PAT_K_MAX}，"
+            f"{IS_PAT_CV_REPEATS} 次重复 CV)"
+        )
+        self.auto_k_check.setChecked(True)
+        self.auto_k_check.setToolTip(
+            "自动搜索 K=10-30，并按验证集分类准确率选择；"
+            "同分时选择较小 K。"
+        )
+        self.cal_checklist.selection_changed.connect(
+            self._sync_auto_k_control
+        )
+        self._sync_auto_k_control(self.cal_checklist.get_selected())
+        cf.addRow("", self.auto_k_check)
+
+        self.pca_comp_spin = QSpinBox()
+        self.pca_comp_spin.setRange(1, 100)
+        self.pca_comp_spin.setValue(20)
+        self.pca_comp_spin.setToolTip(
+            "IS-PAT 关闭自动选择时使用此 K；PCA-source、PCA-CORAL "
+            "和 DS-PCR 始终使用此 K。"
+        )
+        cf.addRow("主成分数 K:", self.pca_comp_spin)
 
         self.topn_spin = QSpinBox()
         self.topn_spin.setRange(1, 50)
@@ -166,6 +194,9 @@ class CalibrationPage(QWidget):
         self.result_tabs.addTab(self.log_edit, "日志")
 
         main_layout.addWidget(self.result_tabs)
+
+    def _sync_auto_k_control(self, selected_methods):
+        self.auto_k_check.setEnabled("ispat" in (selected_methods or []))
 
     def set_from_training(self, config: dict):
         """从训练页接收配置"""

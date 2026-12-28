@@ -4,6 +4,7 @@ import pandas as pd
 from pathlib import Path
 from collections import Counter
 from .base_worker import BaseWorker
+from core.constants import calibration_method_label
 from core.preprocessing.registry import PreprocessorRegistry
 from core.models.classifier_factory import ClassifierFactory
 from core.evaluation.plots import PlotGenerator
@@ -252,7 +253,10 @@ class CalibrationWorker(BaseWorker):
             preprocessing_methods = self.config.get("preprocessing_methods", ["none"])
             models = self.config.get("models", ["PLS-DA"])
             cv_folds = self.config.get("cv_folds", 5)
+            cv_repeats = int(self.config.get("cv_repeats", 5))
             pds_window = self.config.get("pds_window", 5)
+            n_components = int(self.config.get("n_components", 20))
+            auto_select_k = bool(self.config.get("auto_select_k", True))
 
             total_combos = len(calibration_methods) * len(preprocessing_methods) * len(models)
             current = 0
@@ -261,8 +265,10 @@ class CalibrationWorker(BaseWorker):
             from core.calibration.registry import CalibrationRegistry
             calib_registry = CalibrationRegistry(
                 pds_window=pds_window,
-                n_components=20,
+                n_components=n_components,
                 cv_folds=cv_folds,
+                cv_repeats=cv_repeats,
+                auto_select_k=auto_select_k,
                 random_state=42,
             )
 
@@ -271,15 +277,22 @@ class CalibrationWorker(BaseWorker):
                 "INFO")
 
             for cal_name in calibration_methods:
+                method_label = calibration_method_label(cal_name)
                 # 获取校正器实例（用于验证名称有效性）
                 try:
                     calibrator_check = calib_registry.get(cal_name)
                     if calibrator_check is None:
-                        self.emit_log(f"迁移方法不存在 [{cal_name}]，跳过", "WARNING")
+                        self.emit_log(
+                            f"迁移方法不存在 [{method_label}]，跳过",
+                            "WARNING",
+                        )
                         current += len(preprocessing_methods) * len(models)
                         continue
                 except Exception as e:
-                    self.emit_log(f"迁移方法初始化失败 [{cal_name}]: {e}", "WARNING")
+                    self.emit_log(
+                        f"迁移方法初始化失败 [{method_label}]: {e}",
+                        "WARNING",
+                    )
                     current += len(preprocessing_methods) * len(models)
                     continue
 
@@ -304,7 +317,11 @@ class CalibrationWorker(BaseWorker):
 
                         current += 1
                         pct = 10 + int(current / total_combos * 80)
-                        self.emit_progress(pct, f"[{current}/{total_combos}] {cal_name}|{prep_name}|{model_name}")
+                        self.emit_progress(
+                            pct,
+                            f"[{current}/{total_combos}] "
+                            f"{method_label}|{prep_name}|{model_name}",
+                        )
 
                         try:
                             classifier = ClassifierFactory.create(model_name, 42)
@@ -316,7 +333,10 @@ class CalibrationWorker(BaseWorker):
                         try:
                             metrics, best_params = self._cross_validate(X_prep, y_train, classifier, cv_folds, model_name)
                         except Exception as e:
-                            logger.warning(f"训练失败 [{cal_name}|{prep_name}|{model_name}]: {e}")
+                            logger.warning(
+                                f"训练失败 [{method_label}|{prep_name}|"
+                                f"{model_name}]: {e}"
+                            )
                             continue
 
                         # 在目标域上测试（顺序：波长对齐→校准→预处理→分类，与FullPipeline一致）
@@ -348,9 +368,17 @@ class CalibrationWorker(BaseWorker):
                                                 X_ps = X_paired_source[:n_paired]
 
                                             fit_kwargs = {}
-                                            if (cal_name in {
-                                                    "ds_ridge_cv", "ds_pcr_cv"
-                                                }
+                                            if ((
+                                                    cal_name in {
+                                                        "ds_ridge_cv",
+                                                        "ds_pcr_cv",
+                                                    }
+                                                    or (
+                                                        cal_name
+                                                        == "ispat"
+                                                        and auto_select_k
+                                                    )
+                                                )
                                                     and X_ps is not None
                                                     and y_calib is not None):
                                                 y_ps = y_calib[:len(X_ps)]
@@ -381,9 +409,24 @@ class CalibrationWorker(BaseWorker):
                                             )
                                             X_target_cal = cal_instance.transform(X_target_raw)
                                             calibrator_fitted = cal_instance
+                                            if cal_name == "ispat":
+                                                cal_params = cal_instance.get_params()
+                                                selected_k = cal_params.get(
+                                                    "selected_n_components"
+                                                )
+                                                if selected_k is not None:
+                                                    self.emit_log(
+                                                        f"{target_data['name']} "
+                                                        "IS-PAT 自动选参: "
+                                                        f"K={selected_k}, "
+                                                        "准则=分类准确率, "
+                                                        f"CV得分={cal_params.get('cv_score')}",
+                                                        "INFO",
+                                                    )
                                         except Exception as e:
                                             self.emit_log(
-                                                f"迁移方法应用失败 [{cal_name}] 在{target_data['name']}: {e}",
+                                                f"迁移方法应用失败 [{method_label}] "
+                                                f"在{target_data['name']}: {e}",
                                                 "WARNING")
                                             X_target_cal = X_target_raw
                                     else:
@@ -395,17 +438,22 @@ class CalibrationWorker(BaseWorker):
                                     target_acc = accuracy_score(target_data["y"], y_target_pred)
                                     target_accuracies[target_data["name"]] = round(target_acc, 4)
                                     self.emit_log(
-                                        f"{cal_name}|{prep_name}|{model_name} 在{target_data['name']}上准确率: {target_acc:.4f}",
+                                        f"{method_label}|{prep_name}|{model_name} "
+                                        f"在{target_data['name']}上准确率: "
+                                        f"{target_acc:.4f}",
                                         "INFO")
                             except Exception as e:
                                 self.emit_log(
-                                    f"目标域测试失败 [{cal_name}|{prep_name}|{model_name}]: {e}", "WARNING")
+                                    f"目标域测试失败 [{method_label}|"
+                                    f"{prep_name}|{model_name}]: {e}",
+                                    "WARNING",
+                                )
                                 import traceback
                                 logger.error(traceback.format_exc())
 
                         # 记录结果
                         result = {
-                            "迁移方法": cal_name,
+                            "迁移方法": method_label,
                             "预处理": prep_name,
                             "模型": model_name,
                             "源域_Accuracy": metrics["accuracy"],
@@ -418,6 +466,28 @@ class CalibrationWorker(BaseWorker):
                             "_classifier": classifier,
                             "_best_params": best_params,
                         }
+                        if (
+                            cal_name == "ispat"
+                            and calibrator_fitted is not None
+                        ):
+                            ispat_params = calibrator_fitted.get_params()
+                            result["选中K"] = ispat_params.get(
+                                "selected_n_components"
+                            )
+                            if result["选中K"] is None:
+                                result["选中K"] = ispat_params.get(
+                                    "n_components"
+                                )
+                            result["选参方式"] = (
+                                "自动CV"
+                                if ispat_params.get(
+                                    "selected_n_components"
+                                ) is not None
+                                else "固定K"
+                            )
+                            result["选参CV得分"] = ispat_params.get(
+                                "cv_score"
+                            )
                         # 添加目标域准确率
                         for target_name, target_acc in target_accuracies.items():
                             result[f"{target_name}_Accuracy"] = target_acc
@@ -751,8 +821,12 @@ class CalibrationWorker(BaseWorker):
         prep_registry = PreprocessorRegistry()
         calib_registry = CalibrationRegistry(
             pds_window=pds_window,
-            n_components=20,
-            cv_folds=5,
+            n_components=int(self.config.get("n_components", 20)),
+            cv_folds=int(self.config.get("cv_folds", 5)),
+            cv_repeats=int(self.config.get("cv_repeats", 5)),
+            auto_select_k=bool(
+                self.config.get("auto_select_k", True)
+            ),
             random_state=42,
         )
 
@@ -761,10 +835,14 @@ class CalibrationWorker(BaseWorker):
 
         for rank, result in enumerate(top_results, 1):
             cal_name = result.get("_calibration_method", "none")
+            method_label = calibration_method_label(cal_name)
             prep_name = result.get("预处理", "none")
             model_name = result.get("模型", "")
             best_params = result.get("_best_params", {}) or {}
-            model_dir = models_dir / f"rank_{rank:02d}_{cal_name}_{model_name}"
+            model_dir = (
+                models_dir
+                / f"rank_{rank:02d}_{method_label}_{model_name}"
+            )
             model_dir.mkdir(parents=True, exist_ok=True)
 
             try:
@@ -818,9 +896,20 @@ class CalibrationWorker(BaseWorker):
                                 X_pt = X_aligned[:n_paired]
                                 X_ps = X_paired_source[:n_paired]
                             fit_kwargs = {}
-                            if (cal_name in {
-                                    "ds_ridge_cv", "ds_pcr_cv"
-                                }
+                            if ((
+                                    cal_name in {
+                                        "ds_ridge_cv",
+                                        "ds_pcr_cv",
+                                    }
+                                    or (
+                                        cal_name == "ispat"
+                                        and bool(
+                                            self.config.get(
+                                                "auto_select_k", True
+                                            )
+                                        )
+                                    )
+                                )
                                     and X_ps is not None
                                     and y_calib is not None):
                                 y_ps = y_calib[:len(X_ps)]
@@ -849,7 +938,8 @@ class CalibrationWorker(BaseWorker):
                             )
                         except Exception as e:
                             self.emit_log(
-                                f"域迁移库: {target_data.get('name','?')} 校正器拟合失败[{cal_name}]: {e}",
+                                f"域迁移库: {target_data.get('name','?')} "
+                                f"校正器拟合失败[{method_label}]: {e}",
                                 "WARNING")
                             dom_calibrator = None
 
@@ -873,7 +963,7 @@ class CalibrationWorker(BaseWorker):
                 meta.model_name = model_name
                 meta.preprocessing_name = prep_name
                 meta.preprocessing_chain = [prep_name]
-                meta.calibration_name = cal_name
+                meta.calibration_name = method_label
                 meta.wavelengths = list(wavelengths) if wavelengths else []
                 meta.n_wavelengths = len(meta.wavelengths)
                 for key, value in (wavelength_selection_metadata or {}).items():

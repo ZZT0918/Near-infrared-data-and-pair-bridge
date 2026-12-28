@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtCore import QUrl
+from core.constants import calibration_method_label
 from core.prediction.result_exporter import PredictionResultExporter
 from core.prediction.report_exporter import PredictionReportExporter
 from core.prediction.result_insights import build_result_insights
@@ -187,7 +188,7 @@ class PredictionController(QObject):
             info_text = f"""模型信息：
 模型: {metadata.get('model_name', 'N/A')}
 预处理: {metadata.get('preprocessing_name', 'N/A')}
-校正方法: {metadata.get('calibration_name', 'none')}
+校正方法: {calibration_method_label(metadata.get('calibration_name', 'none'))}
 训练样本: {'已保存' if metadata.get('training_data_available', False) else '未保存'}
 {review_line}
 

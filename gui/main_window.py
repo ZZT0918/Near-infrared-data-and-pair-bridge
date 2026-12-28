@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.project_file import load_project, save_project
+from core.constants import APP_NAME
 from core.task_queue import TaskQueueStore
 from gui.dialogs.about_dialog import AboutDialog
 from gui.dialogs.help_dialog import HelpDialog
@@ -73,7 +74,7 @@ class MainWindow(QMainWindow):
         self._active_queue_task = None
         self._queue_auto_run = False
 
-        self.setWindowTitle("光谱数据提取与跨仪器建模分析系统V1.0")
+        self.setWindowTitle(APP_NAME)
         self._fit_to_screen()
 
         self._setup_toolbar()
@@ -346,7 +347,7 @@ class MainWindow(QMainWindow):
                 log_edit.clear()
         self.current_project_path = ""
         self.nav_list.setCurrentRow(0)
-        self.setWindowTitle("光谱数据提取与跨仪器建模分析系统V1.0")
+        self.setWindowTitle(APP_NAME)
         self._set_status("已新建空白任务")
 
     def _open_project(self):
